@@ -1,0 +1,95 @@
+# Окремий тестовий сайт: лише пошук АТБ, без бази. Показує, з якого регіону Vercel іде запит
+# і чи віддає АТБ товари кожним способом завантаження.
+import os, re, time
+from urllib.parse import quote, urljoin
+import requests
+from bs4 import BeautifulSoup
+from flask import Flask, jsonify, request, send_file
+
+app = Flask(__name__)
+ATB = "https://www.atbmarket.com"
+LOCATION = "1154"
+HEADERS = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+           "Accept-Language": "uk-UA,uk;q=0.9,en;q=0.8", "Accept": "text/html,application/xhtml+xml,*/*;q=0.8", "Referer": ATB + "/"}
+MS = {"id": "11280", "key": "8a3d26adf4277edad53bff5b966f445c"}   # публічний ключ пошуку з сайту АТБ
+
+
+def f(x):
+    try:
+        return float(str(x).replace(",", ".").replace(" ", ""))
+    except Exception:
+        return None
+
+
+def parse(html):
+    out = []
+    for c in BeautifulSoup(html, "html.parser").select("article.catalog-item"):
+        a = c.select_one(".catalog-item__title a")
+        img = c.select_one(".catalog-item__photo img")
+        new, old = c.select_one("data.product-price__top"), c.select_one("data.product-price__bottom")
+        name = " ".join((a.get_text(" ") if a else (img.get("alt", "") if img else "")).split())
+        pn = f(new.get("value")) if new else None
+        if not name or not pn:
+            continue
+        po = f(old.get("value")) if old else None
+        src = (img.get("data-src") or img.get("src") or "") if img else ""
+        out.append({"name": name, "price": pn, "old": po if po and po > pn else None,
+                    "url": urljoin(ATB, a["href"]) if a and a.get("href") else ATB, "img": urljoin(ATB, src) if src else ""})
+    return out
+
+
+def sessions():
+    yield "requests", lambda: requests.Session()
+    try:
+        from curl_cffi import requests as cr
+        for imp in ("chrome", "safari15_5"):
+            yield f"curl_cffi:{imp}", (lambda imp=imp: cr.Session(impersonate=imp))
+    except Exception:
+        pass
+
+
+@app.route("/")
+def index():
+    return send_file(os.path.join(os.path.dirname(__file__), "index.html"))
+
+
+@app.route("/api/search")
+def search():
+    q = " ".join(request.args.get("q", "").split())[:80]
+    if len(q) < 2:
+        return jsonify({"error": "введи запит"}), 400
+    url = f"{ATB}/sch?lang=uk&location={LOCATION}&query={quote(q)}"
+    tries, rows = [], []
+    for name, make in sessions():
+        t = time.time()
+        try:
+            s = make()
+            s.headers.update(HEADERS)
+            r = s.get(url, timeout=20)
+            got = parse(r.text) if r.status_code == 200 else []
+            tries.append({"how": name, "status": r.status_code, "found": len(got), "ms": int((time.time() - t) * 1000),
+                          "cloudflare": "Just a moment" in r.text[:3000] or "cf-mitigated" in r.headers})
+            if got and not rows:
+                rows = got
+        except Exception as e:
+            tries.append({"how": name, "error": str(e)[:150], "ms": int((time.time() - t) * 1000)})
+    t = time.time()
+    try:
+        r = requests.get("https://api.multisearch.io/", timeout=15, headers={**HEADERS, "Accept": "application/json", "Origin": ATB},
+                         params={**MS, "query": q, "uid": "guest", "lang": "uk", "location": LOCATION, "limit": 60, "offset": 0,
+                                 "categories": 0, "fields": "name,price,oldprice,picture,url"})
+        items = ((r.json().get("results") or {}).get("items") or []) if r.status_code == 200 else []
+        ms_rows = [{"name": i["name"], "price": f(i.get("price")), "old": f(i.get("oldprice")), "url": i.get("url"), "img": i.get("picture")}
+                   for i in items if i.get("name") and f(i.get("price"))]
+        tries.append({"how": "multisearch.io", "status": r.status_code, "found": len(ms_rows), "ms": int((time.time() - t) * 1000)})
+        if ms_rows and not rows:
+            rows = ms_rows
+    except Exception as e:
+        tries.append({"how": "multisearch.io", "error": str(e)[:150], "ms": int((time.time() - t) * 1000)})
+    ip = None
+    try:
+        ip = requests.get("https://ipinfo.io/json", timeout=5).json()
+        ip = {"ip": ip.get("ip"), "city": ip.get("city"), "country": ip.get("country"), "org": ip.get("org")}
+    except Exception:
+        pass
+    return jsonify({"q": q, "region": os.environ.get("VERCEL_REGION") or "локально", "server_ip": ip, "tries": tries, "rows": rows})
