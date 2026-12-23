@@ -93,3 +93,32 @@ def search():
     except Exception:
         pass
     return jsonify({"q": q, "region": os.environ.get("VERCEL_REGION") or "локально", "server_ip": ip, "tries": tries, "rows": rows})
+
+
+@app.route("/api/fast")
+def fast():
+    """Швидкий пошук для основного сайту: спершу multisearch.io, якщо порожньо — сторінка пошуку АТБ."""
+    q = " ".join(request.args.get("q", "").split())[:80]
+    if len(q) < 2:
+        return jsonify({"rows": [], "error": "введи запит"}), 400
+    t = time.time()
+    rows, how = [], None
+    try:
+        r = requests.get("https://api.multisearch.io/", timeout=12, headers={**HEADERS, "Accept": "application/json", "Origin": ATB},
+                         params={**MS, "query": q, "uid": "guest", "lang": "uk", "location": LOCATION, "limit": 80, "offset": 0,
+                                 "categories": 0, "fields": "name,price,oldprice,picture,url"})
+        if r.status_code == 200:
+            rows = [{"name": i["name"], "price": f(i.get("price")), "old": f(i.get("oldprice")), "url": i.get("url"), "img": i.get("picture")}
+                    for i in ((r.json().get("results") or {}).get("items") or []) if i.get("name") and f(i.get("price"))]
+            how = "multisearch"
+    except Exception:
+        pass
+    if not rows:
+        try:
+            s = requests.Session()
+            s.headers.update(HEADERS)
+            rows = parse(s.get(f"{ATB}/sch?lang=uk&location={LOCATION}&query={quote(q)}", timeout=15).text)
+            how = "html"
+        except Exception as e:
+            return jsonify({"rows": [], "error": str(e)[:150], "region": os.environ.get("VERCEL_REGION")})
+    return jsonify({"rows": rows, "via": how, "region": os.environ.get("VERCEL_REGION"), "s": round(time.time() - t, 2)})
