@@ -144,6 +144,25 @@ def generic(store, q):
                 rows = got
         except Exception as e:
             tries.append({"how": name, "error": str(e)[:150], "ms": int((time.time() - t) * 1000)})
+    if store == "jysk":                          # JYSK малює товари JavaScript-ом, а бере їх з цього API
+        t = time.time()
+        try:
+            r = requests.post("https://jysk.ua/service/search/search", timeout=15, json={"locale": "uk-UA", "type": "products", "q": q},
+                              headers={**HEADERS, "Accept": "application/json", "Origin": "https://jysk.ua", "Referer": "https://jysk.ua/search?query=" + quote(q)})
+            hits = ((r.json().get("products") or {}).get("hits") or []) if r.status_code == 200 else []
+            api_rows = []
+            for h in hits:
+                pr = (h.get("price") or {}).get("unformatted") or {}
+                new, old = f(pr.get("minSingle")), f(pr.get("gross"))
+                imgs = (h.get("media") or {}).get("images") or []
+                if h.get("title") and new:
+                    api_rows.append({"name": h["title"], "price": new, "old": old if old and old > new else None,
+                                     "url": "https://jysk.ua" + (h.get("url") or ""), "img": imgs[0]["url"] if imgs else ""})
+            tries.append({"how": "jysk API", "status": r.status_code, "found": len(api_rows), "ms": int((time.time() - t) * 1000)})
+            if api_rows:
+                rows = api_rows
+        except Exception as e:
+            tries.append({"how": "jysk API", "error": str(e)[:150], "ms": int((time.time() - t) * 1000)})
     if st.get("ms"):
         c, t = st["ms"], time.time()
         try:
