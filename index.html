@@ -5,16 +5,16 @@ h1{font-size:22px}form{display:flex;gap:8px}input{flex:1;font-size:17px;padding:
 .box{background:#fff;border-radius:14px;padding:12px 14px;margin-top:14px;font-size:14px}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:5px 8px;border-bottom:1px solid #eee}
 .ok{color:#15803d;font-weight:700}.bad{color:#b91c1c;font-weight:700}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin-top:14px}
 .c{background:#fff;border-radius:12px;padding:8px;font-size:13px;text-decoration:none;color:#111}.c img{width:100%;aspect-ratio:1;object-fit:contain}.c b{font-size:16px}.c s{color:#999;margin-left:4px}</style></head>
-<body><main><h1>🔎 Тест пошуку АТБ (без бази)</h1>
-<form id="f"><input id="q" placeholder="Наприклад: кефір" value="кефір"><button>Шукати</button></form>
+<body><main><h1>🔎 Тест пошуку магазинів з Vercel (без бази)</h1>
+<form id="f"><select id="st" style="font-size:16px;border-radius:12px;border:1.5px solid #ddd;padding:0 10px"><option value="atb">АТБ</option><option value="avrora">Аврора</option><option value="eva">Ева</option><option value="jysk">JYSK</option></select><input id="q" placeholder="Наприклад: кефір" value="кефір"><button>Шукати</button></form>
 <div id="out"></div></main>
 <script>
 const $=id=>document.getElementById(id),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 $("f").onsubmit=async e=>{e.preventDefault();const t0=Date.now();$("out").innerHTML='<div class="box">Шукаю…</div>';
- try{const d=await (await fetch("/api/search?q="+encodeURIComponent($("q").value))).json();if(d.error)throw new Error(d.error);
+ try{const d=await (await fetch("/api/search?store="+$("st").value+"&q="+encodeURIComponent($("q").value))).json();if(d.error)throw new Error(d.error);
   const ip=d.server_ip||{};
-  $("out").innerHTML=`<div class="box"><b>Регіон Vercel:</b> ${esc(d.region)} · <b>IP сервера:</b> ${esc(ip.ip||"?")} (${esc([ip.city,ip.country].filter(Boolean).join(", "))}${ip.org?" · "+esc(ip.org):""}) · ⏱ ${((Date.now()-t0)/1000).toFixed(1)} с
-  <table><tr><th>Спосіб</th><th>Статус</th><th>Знайдено</th><th>Час</th></tr>${d.tries.map(x=>`<tr><td>${esc(x.how)}</td><td>${x.error?`<span class="bad">${esc(x.error)}</span>`:x.status}${x.cloudflare?" · Cloudflare":""}</td><td class="${x.found?"ok":"bad"}">${x.found??"—"}</td><td>${x.ms} мс</td></tr>`).join("")}</table></div>
-  ${d.rows.length?`<div class="grid">${d.rows.map(r=>`<a class="c" href="${esc(r.url)}" target="_blank">${r.img?`<img src="${esc(r.img)}" loading="lazy">`:""}<div>${esc(r.name)}</div><b>${r.price} ₴</b>${r.old?`<s>${r.old} ₴</s>`:""}</a>`).join("")}</div>`:'<div class="box bad">Товарів не знайдено жодним способом</div>'}`}
+  $("out").innerHTML=`<div class="box"><b>${esc(d.store||"")}</b> · <b>Регіон Vercel:</b> ${esc(d.region)} · <b>IP сервера:</b> ${esc(ip.ip||"?")} (${esc([ip.city,ip.country].filter(Boolean).join(", "))}${ip.org?" · "+esc(ip.org):""}) · ⏱ ${((Date.now()-t0)/1000).toFixed(1)} с
+  <table><tr><th>Спосіб</th><th>Статус</th><th>Знайдено</th><th>Час</th></tr>${d.tries.map(x=>`<tr><td>${esc(x.how)}</td><td>${x.error?`<span class="bad">${esc(x.error)}</span>`:x.status}${x.cloudflare?" · <span class=bad>Cloudflare</span>":""}${x.title?` · <small>${esc(x.title)}</small>`:""}</td><td class="${x.found?"ok":"bad"}">${x.found??"—"}</td><td>${x.ms} мс</td></tr>`).join("")}</table></div>
+  ${d.rows.length?`<div class="grid">${d.rows.map(r=>`<a class="c" href="${esc(r.url)}" target="_blank">${r.img?`<img src="${esc(r.img)}" loading="lazy">`:""}<div>${esc(r.name)}</div>${r.price?`<b>${r.price} ₴</b>`:""}${r.old?`<s>${r.old} ₴</s>`:""}</a>`).join("")}</div>`:'<div class="box bad">Товарів не знайдено жодним способом</div>'}`}
  catch(err){$("out").innerHTML=`<div class="box bad">⚠ ${esc(err.message)}</div>`}};
 </script></body></html>

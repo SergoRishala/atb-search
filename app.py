@@ -56,8 +56,12 @@ def index():
 @app.route("/api/search")
 def search():
     q = " ".join(request.args.get("q", "").split())[:80]
+    store = request.args.get("store", "atb")
     if len(q) < 2:
         return jsonify({"error": "введи запит"}), 400
+    if store in STORES and store != "atb":
+        tries, rows = generic(store, q)
+        return jsonify({"q": q, "store": STORES[store]["n"], "region": os.environ.get("VERCEL_REGION") or "локально", "server_ip": server_ip(), "tries": tries, "rows": rows})
     url = f"{ATB}/sch?lang=uk&location={LOCATION}&query={quote(q)}"
     tries, rows = [], []
     for name, make in sessions():
@@ -86,13 +90,75 @@ def search():
             rows = ms_rows
     except Exception as e:
         tries.append({"how": "multisearch.io", "error": str(e)[:150], "ms": int((time.time() - t) * 1000)})
-    ip = None
+    return jsonify({"q": q, "store": "АТБ", "region": os.environ.get("VERCEL_REGION") or "локально", "server_ip": server_ip(), "tries": tries, "rows": rows})
+
+
+def server_ip():
     try:
         ip = requests.get("https://ipinfo.io/json", timeout=5).json()
-        ip = {"ip": ip.get("ip"), "city": ip.get("city"), "country": ip.get("country"), "org": ip.get("org")}
+        return {"ip": ip.get("ip"), "city": ip.get("city"), "country": ip.get("country"), "org": ip.get("org")}
     except Exception:
-        pass
-    return jsonify({"q": q, "region": os.environ.get("VERCEL_REGION") or "локально", "server_ip": ip, "tries": tries, "rows": rows})
+        return None
+
+
+# ── інші магазини, які на основному сайті з Vercel не працюють ──
+STORES = {
+    "atb": {"n": "АТБ"},
+    "avrora": {"n": "Аврора", "url": lambda q: "https://avrora.ua/?subcats=Y&status=A&pshort=Y&pfull=Y&pname=Y&pkeywords=Y&pcode_from_q=Y&search_performed=Y&q=" + quote(q) + "&dispatch=products.search",
+               "sel": ".ty-grid-list__item, .ty-product-list, .ty-compact-list__item", "name": "a.product-title", "price": ".ty-price-num"},
+    "eva": {"n": "Ева", "url": lambda q: "https://eva.ua/ua/search/?q=" + quote(q),
+            "sel": '[data-testid="product-card-simple"], [data-testid="o-listing-product"]', "name": '[data-testid="product-name"], a.product__title',
+            "ms": {"id": "10779", "uid": "f17b96b1", "ref": "https://eva.ua/"}},
+    "jysk": {"n": "JYSK", "url": lambda q: "https://jysk.ua/search?query=" + quote(q),
+             "sel": "[data-search-product-id], .product-card-wrapper, .product-teaser", "name": ".product-teaser-title, a[href]"},
+}
+
+
+def generic(store, q):
+    st = STORES[store]
+    url = st["url"](q)
+    tries, rows = [], []
+    for name, make in sessions():
+        t = time.time()
+        try:
+            s = make()
+            s.headers.update({**HEADERS, "Referer": url.split("/", 3)[0] + "//" + url.split("/")[2] + "/"})
+            r = s.get(url, timeout=20)
+            soup = BeautifulSoup(r.text, "html.parser")
+            cards = soup.select(st["sel"]) if r.status_code == 200 else []
+            got = []
+            for c in cards:
+                a = c.select_one(st["name"])
+                nm = " ".join((a.get_text(" ") if a else "").split())
+                if nm:
+                    pr = c.select_one(st.get("price") or ".nothing")
+                    img = c.select_one("img")
+                    got.append({"name": nm, "price": f(pr.get_text()) if pr else None, "old": None,
+                                "url": urljoin(url, a.get("href") or "") if a and a.get("href") else url,
+                                "img": urljoin(url, (img.get("data-src") or img.get("src") or "")) if img else ""})
+            title = re.search(r"<title[^>]*>(.*?)</title>", r.text, re.S | re.I)
+            tries.append({"how": name, "status": r.status_code, "found": len(got), "ms": int((time.time() - t) * 1000),
+                          "cloudflare": "Just a moment" in r.text[:3000] or "Attention Required" in r.text[:3000] or "cf-mitigated" in r.headers,
+                          "title": (title.group(1).strip()[:60] if title else "")})
+            if got and not rows:
+                rows = got
+        except Exception as e:
+            tries.append({"how": name, "error": str(e)[:150], "ms": int((time.time() - t) * 1000)})
+    if st.get("ms"):
+        c, t = st["ms"], time.time()
+        try:
+            r = requests.get("https://api.multisearch.io/", timeout=15, headers={**HEADERS, "Accept": "application/json", "Origin": c["ref"].rstrip("/"), "Referer": c["ref"]},
+                             params={"id": c["id"], "uid": c["uid"], "query": q, "lang": "uk", "limit": 60, "offset": 0, "categories": 0,
+                                     "fields": "name,price,oldprice,picture,url"})
+            items = ((r.json().get("results") or {}).get("items") or []) if r.status_code == 200 else []
+            ms_rows = [{"name": i["name"], "price": f(i.get("price")), "old": f(i.get("oldprice")), "url": i.get("url"), "img": i.get("picture")}
+                       for i in items if i.get("name") and f(i.get("price"))]
+            tries.append({"how": "multisearch.io", "status": r.status_code, "found": len(ms_rows), "ms": int((time.time() - t) * 1000)})
+            if ms_rows and not rows:
+                rows = ms_rows
+        except Exception as e:
+            tries.append({"how": "multisearch.io", "error": str(e)[:150], "ms": int((time.time() - t) * 1000)})
+    return tries, rows
 
 
 @app.route("/api/fast")
