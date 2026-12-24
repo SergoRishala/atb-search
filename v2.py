@@ -32,6 +32,10 @@ class SiteError(Exception):
     """Зрозуміле користувачу пояснення, чому не вийшло."""
 
 
+class Blocked(SiteError):
+    """Сайт відмовив саме цьому серверу."""
+
+
 # ───────────── безпечне завантаження ─────────────
 def _public(ip):
     a = ipaddress.ip_address(ip)
@@ -82,7 +86,7 @@ def fetch(url, params=None, body=None, accept="text/html,application/xhtml+xml,*
                     url, params = urljoin(r.url, r.headers["location"]), None
                     continue
                 if r.status_code in (401, 403, 429, 503) or "cf-mitigated" in r.headers:
-                    raise SiteError(f"{host} не пускає автоматичні запити (код {r.status_code})")
+                    raise Blocked(f"{host} не пускає автоматичні запити (код {r.status_code})")
                 if r.status_code != 200:
                     raise SiteError(f"{host} відповів кодом {r.status_code}")
                 data, stop = bytearray(), time.time() + timeout
@@ -221,15 +225,17 @@ def by_promos(promos, goods, cursor, promo):
     slug, page = (slug, int(page)) if slug else (promo or (slugs[0] if slugs else ""), 1)
     if slug not in slugs:
         raise SiteError("Чинних акцій не знайдено" if not slugs else "Список акцій оновився, почни спочатку")
-    for _ in range(4):                      # порожні акції пропускаємо
-        rows, total, more = goods(slug, page)
+    rows = []
+    for _ in range(4):                      # маленькі акції збираємо разом, порожні пропускаємо
+        got, total, more = goods(slug, page)
+        rows += got
         title = next(p["title"] for p in promos if p["id"] == slug)
         if more:
             nxt = f"{slug}~{page + 1}"
         else:
             i = slugs.index(slug) + 1
             nxt = f"{slugs[i]}~1" if not promo and i < len(slugs) else None
-        if rows or not nxt:
+        if len(rows) >= 20 or not nxt:
             break
         slug, page = nxt.rpartition("~")[0], int(nxt.rpartition("~")[2])
     return {"rows": rows, "total": total if promo else None, "promo": title, "next": nxt,
@@ -314,6 +320,32 @@ def avrora(cursor, promo):
             rows.append(row(a.get("title") or a.get_text(" "), new.get_text(" "), old.get_text(" ") if old else None,
                             a.get("href"), img_of(c.select_one("img.ty-pict, .ty-grid-list__image img, img")), url))
     return {"rows": rows, "next": next_link(soup, url)}
+
+
+# ───────────── запасний варіант: наша база ─────────────
+# Публічний ключ лише для читання, той самий, що й у коді основного сайту
+DB = "https://juxscgcipxuaedbnzhbn.supabase.co/rest/v1/products"
+DB_KEY = "sb_publishable_z1FKAb2RPlCtftjd3snP5w_iobTigJk"
+
+
+def from_db(name, start, reason):
+    """Ева й Аврора не пускають сервери Vercel, тож показуємо товари, які зібрав домашній комп'ютер."""
+    try:
+        r = requests.get(DB, timeout=12, headers={"apikey": DB_KEY, "Prefer": "count=estimated"},
+                         params={"select": "name,new_price,old_price,url,image,updated_at", "store": "eq." + name,
+                                 "discount": "gt.0", "order": "discount.desc,key.asc", "limit": 36, "offset": start})
+        items = r.json() if r.ok else []
+    except (requests.RequestException, ValueError):
+        items = []
+    if not items:
+        if start:
+            return {"rows": [], "next": None}
+        raise SiteError(reason)
+    total = (r.headers.get("content-range") or "").rpartition("/")[2]
+    day = max(str(i.get("updated_at") or "")[:10] for i in items)
+    return {"rows": [row(i["name"], i["new_price"], i["old_price"], i["url"], i["image"], "https://" + name) for i in items],
+            "total": int(total) if total.isdigit() else None, "next": f"db:{start + 36}" if len(items) == 36 else None,
+            "how": "твоя база", "steps": [f"{reason}, тому це товари з бази основного сайту, оновлено {'.'.join(day.split('-')[::-1])}"]}
 
 
 # ───────────── будь-який магазин ─────────────
@@ -622,7 +654,13 @@ def promo():
             store = next((k for k, s in STORES.items() if s[3] == host), "")
         if store in STORES:
             name, how, fn, _ = STORES[store]
-            data = {"name": name, "how": how, **fn(cursor, choice)}
+            if cursor.startswith("db:"):
+                data = {"name": name, **from_db(name, int(cursor[3:]), "")}
+            else:
+                try:
+                    data = {"name": name, "how": how, **fn(cursor, choice)}
+                except Blocked as e:
+                    data = {"name": name, **from_db(name, 0, str(e))}
         elif site:
             data = custom(cursor, site)
         else:
