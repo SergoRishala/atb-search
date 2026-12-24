@@ -12,7 +12,7 @@ import socket
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
 import requests
@@ -176,6 +176,27 @@ def img_of(tag):
         if v and not v.startswith("data:") and "lazyimage" not in v:
             return re.split(r",\s+", v)[0].split(" ")[0] if "srcset" in k else v
     return ""
+
+
+NOT_PHOTO = re.compile(r"badge|icon|label|sticker|logo|\.svg|placeholder|blank|loader|spacer|no-?image|\.gif", re.I)
+
+
+def picture(card):
+    """Фото товару, зокрема коли сайт підвантажує його скриптом із нестандартного атрибута чи <noscript>."""
+    found = [img_of(t) for t in card.find_all(["img", "source"])]
+    for t in card.find_all(True):
+        for v in t.attrs.values():
+            if isinstance(v, str) and t.name not in ("a", "script"):
+                found += re.findall(r"(?:https?:)?/[^\s\"'()<>,]+?\.(?:jpe?g|png|webp|avif)(?:\?[^\s\"'()<>,]*)?", v)
+    for t in card.find_all("noscript"):
+        found += re.findall(r"src=[\"']([^\"']+)", str(t))
+    return next((i for i in found if i and not NOT_PHOTO.search(i)), "")
+
+
+def with_param(url, key, value):
+    p = urlsplit(url)
+    q = [(k, v) for k, v in parse_qsl(p.query, keep_blank_values=True) if k != key] + [(key, str(value))]
+    return urlunsplit(p._replace(query=urlencode(q), fragment=""))
 
 
 def next_link(soup, url):
@@ -440,8 +461,7 @@ def html_goods(soup, base):
         link = el if el.name == "a" and el.get("href") else el.find_parent("a", href=True) or el.find("a", href=True) or card.find("a", href=True)
         if link["href"].startswith(("#", "javascript")):
             link = next((a for a in card.find_all("a", href=True) if not a["href"].startswith(("#", "javascript"))), link)
-        imgs = [img_of(i) for i in card.find_all("img")]
-        img = next((i for i in imgs if i and not re.search(r"badge|icon|label|sticker|logo|\.svg", i, re.I)), "")
+        img = picture(card)
         rows.append(row(name, price, o, link["href"], img, base))
     return compact(rows)
 
@@ -573,6 +593,19 @@ def custom(cursor, site):
         if kind in ("woo", "shopify"):
             page, _, base = rest.partition(":")
             return (woo if kind == "woo" else shopify)(base, int(page))
+        if kind == "guess":                 # посилання на сторінку 2 не видно, тож пробуємо типові адреси
+            seen = {r["url"] for r in compact(extract(*fetch(rest))[1])}
+            for key in ("page", "p"):
+                for url, soup, rows, _ in scan([with_param(rest, key, 2)]):
+                    if rows and len({r["url"] for r in rows} - seen) > len(rows) / 2:
+                        nxt = next_link(soup, url)
+                        return {"rows": rows, "next": "url:" + nxt if nxt else f"more:{key}:3:{rest}"}
+            return {"rows": [], "next": None}
+        if kind == "more":
+            key, n, base = rest.split(":", 2)
+            url, text = fetch(with_param(base, key, int(n)))
+            rows = extract(url, text)[1]
+            return {"rows": rows, "next": f"more:{key}:{int(n) + 1}:{base}" if rows else None}
         url, text = fetch(rest)
         soup, rows, _ = extract(url, text)
         nxt = next_link(soup, url) if rows else None
@@ -620,7 +653,8 @@ def custom(cursor, site):
                         "Спробуй вставити посилання прямо на сторінку акцій")
     steps.append(f"Взяв товари зі сторінки {urlsplit(url).path or '/'} ({how})")
     nxt = next_link(soup, url)
-    return {"rows": rows, "next": "url:" + nxt if nxt else None, "steps": steps, "how": how, "name": host, "source": url}
+    return {"rows": rows, "next": "url:" + nxt if nxt else "guess:" + url if len(rows) >= 12 else None,
+            "steps": steps, "how": how, "name": bare(host), "source": url}
 
 
 STORES = {

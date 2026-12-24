@@ -9,6 +9,7 @@ h1{font-size:22px}form{display:flex;gap:8px}input{flex:1;font-size:17px;padding:
 .tabs button[aria-pressed=true],.pick button[aria-pressed=true]{background:#111;color:#fff;border-color:#111}
 .pick{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}#v2 form button{min-height:48px}#promo{font-size:16px;width:100%;padding:11px;border-radius:12px;border:1.5px solid #ddd;margin-top:12px;background:#fff}
 #v2 .c{position:relative}.off{position:absolute;top:8px;left:8px;background:#e30713;color:#fff;font-weight:700;border-radius:8px;padding:2px 7px}
+.ph{aspect-ratio:1;display:grid;place-items:center;background:#f4f5f7;color:#777;border-radius:8px;margin-bottom:4px}
 #more{display:block;margin:18px auto;padding:13px 26px}button:disabled{opacity:.5}[hidden]{display:none!important}.muted{color:#666}
 @media(max-width:520px){#v2 form{flex-wrap:wrap}#v2 form input,#v2 form button{flex:1 1 100%}.grid{grid-template-columns:repeat(2,1fr)}}</style></head>
 <body><main><div class="tabs"><button id="t2" aria-pressed="true">Версія 2 · акції</button><button id="t1" aria-pressed="false">Версія 1 · пошук</button></div>
@@ -43,11 +44,11 @@ async function load(first){
   const r=await fetch("/api/v2/promo?"+p),d=await r.json().catch(()=>({error:"Сервер не встиг відповісти, спробуй ще раз"}));
   if(my!==turn)return;if(d.error)throw new Error(d.error);
   const rows=d.rows.filter(x=>{const k=x.url||x.name;return !seen.has(k)&&seen.add(k)});
-  $("goods").insertAdjacentHTML("beforeend",rows.map(x=>`<a class="c" ${http(x.url)?`href="${esc(x.url)}"`:""} target="_blank" rel="noopener noreferrer">${x.off?`<span class="off">−${x.off}%</span>`:""}${http(x.img)?`<img src="${esc(x.img)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:""}<div>${esc(x.name)}</div><b>${money(x.price)}</b>${x.old?`<s>${money(x.old)}</s>`:""}</a>`).join(""));
+  $("goods").insertAdjacentHTML("beforeend",rows.map(x=>`<a class="c" ${http(x.url)?`href="${esc(x.url)}"`:""} target="_blank" rel="noopener noreferrer">${x.off?`<span class="off">−${x.off}%</span>`:""}${http(x.img)?`<img src="${esc(x.img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:'без фото'}))">`:'<div class="ph">без фото</div>'}<div>${esc(x.name)}</div><b>${money(x.price)}</b>${x.old?`<s>${money(x.old)}</s>`:""}</a>`).join(""));
   if(first){cur.name=d.name;cur.how=d.how;cur.steps=d.steps||[];
    if(d.promos&&!cur.promo)$("promo").innerHTML='<option value="">Усі акції підряд ('+d.promos.length+")</option>"+d.promos.map(x=>`<option value="${esc(x.id)}">${esc(x.title)}${x.until?" · до "+esc(x.until.split("-").reverse().slice(0,2).join(".")):""}</option>`).join("");
    $("promo").hidden=!d.promos}
-  cur.next=d.next||"";$("more").hidden=!cur.next;
+  cur.next=(first||rows.length)&&d.next||"";$("more").hidden=!cur.next;
   $("info").innerHTML=box(`<b>${esc(cur.name)}</b> · показано ${seen.size}${d.total?" з "+d.total:""} · джерело: ${esc(cur.how)} · ${d.s} с${d.promo&&!cur.promo?`<br><span class="muted">Зараз: ${esc(d.promo)}</span>`:""}${cur.steps.length?`<br><span class="muted">${cur.steps.map(esc).join(" → ")}</span>`:""}`)+(seen.size?"":box("Акційних товарів тут немає",1));
  }catch(e){if(my===turn){if(first)$("info").innerHTML=box(esc(e.message),1);else $("info").insertAdjacentHTML("beforeend",box(esc(e.message),1))}}
  finally{if(my===turn)$("more").disabled=false}}
