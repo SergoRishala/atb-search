@@ -1,13 +1,24 @@
 <!DOCTYPE html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Тест пошуку АТБ</title>
+<title>Акції магазинів: тест</title>
 <style>body{font-family:system-ui,-apple-system,sans-serif;margin:0;background:#f4f5f7;color:#111}main{max-width:1000px;margin:0 auto;padding:20px}
 h1{font-size:22px}form{display:flex;gap:8px}input{flex:1;font-size:17px;padding:12px 14px;border:1.5px solid #ddd;border-radius:12px}button{font-size:16px;font-weight:700;border:0;border-radius:12px;padding:0 20px;background:#e30713;color:#fff}
 .box{background:#fff;border-radius:14px;padding:12px 14px;margin-top:14px;font-size:14px}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:5px 8px;border-bottom:1px solid #eee}
 .ok{color:#15803d;font-weight:700}.bad{color:#b91c1c;font-weight:700}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin-top:14px}
-.c{background:#fff;border-radius:12px;padding:8px;font-size:13px;text-decoration:none;color:#111}.c img{width:100%;aspect-ratio:1;object-fit:contain}.c b{font-size:16px}.c s{color:#999;margin-left:4px}</style></head>
-<body><main><h1>🔎 Тест пошуку магазинів з Vercel (без бази)</h1>
+.c{background:#fff;border-radius:12px;padding:8px;font-size:13px;text-decoration:none;color:#111}.c img{width:100%;aspect-ratio:1;object-fit:contain}.c b{font-size:16px}.c s{color:#999;margin-left:4px}
+.tabs{display:flex;gap:8px;margin-bottom:18px;flex-wrap:wrap}.tabs button,.pick button{background:#fff;color:#111;border:1.5px solid #ddd;padding:10px 16px}
+.tabs button[aria-pressed=true],.pick button[aria-pressed=true]{background:#111;color:#fff;border-color:#111}
+.pick{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}#v2 form button{min-height:48px}#promo{font-size:16px;width:100%;padding:11px;border-radius:12px;border:1.5px solid #ddd;margin-top:12px;background:#fff}
+#v2 .c{position:relative}.off{position:absolute;top:8px;left:8px;background:#e30713;color:#fff;font-weight:700;border-radius:8px;padding:2px 7px}
+#more{display:block;margin:18px auto;padding:13px 26px}button:disabled{opacity:.5}[hidden]{display:none!important}.muted{color:#666}
+@media(max-width:520px){#v2 form{flex-wrap:wrap}#v2 form input,#v2 form button{flex:1 1 100%}.grid{grid-template-columns:repeat(2,1fr)}}</style></head>
+<body><main><div class="tabs"><button id="t2" aria-pressed="true">Версія 2 · акції через API</button><button id="t1" aria-pressed="false">Версія 1 · пошук</button></div>
+<section id="v2"><h1>Акційні товари</h1>
+<form id="sf"><input id="site" inputmode="url" autocapitalize="off" aria-label="Сайт магазину" placeholder="Встав сайт магазину, наприклад shop.ua"><button>Знайти акції</button></form>
+<div class="pick" id="pick"><button data-s="atb">АТБ</button><button data-s="avrora">Аврора</button><button data-s="eva">Ева</button><button data-s="jysk">JYSK</button></div>
+<select id="promo" aria-label="Акція" hidden></select><div id="info" role="status"></div><div class="grid" id="goods"></div><button id="more" hidden>Показати ще</button></section>
+<section id="v1" hidden><h1>🔎 Тест пошуку магазинів з Vercel (без бази)</h1>
 <form id="f"><select id="st" style="font-size:16px;border-radius:12px;border:1.5px solid #ddd;padding:0 10px"><option value="atb">АТБ</option><option value="avrora">Аврора</option><option value="eva">Ева</option><option value="jysk">JYSK</option></select><input id="q" placeholder="Наприклад: кефір" value="кефір"><button>Шукати</button></form>
-<div id="out"></div></main>
+<div id="out"></div></section></main>
 <script>
 const $=id=>document.getElementById(id),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 $("f").onsubmit=async e=>{e.preventDefault();const t0=Date.now();$("out").innerHTML='<div class="box">Шукаю…</div>';
@@ -17,4 +28,31 @@ $("f").onsubmit=async e=>{e.preventDefault();const t0=Date.now();$("out").innerH
   <table><tr><th>Спосіб</th><th>Статус</th><th>Знайдено</th><th>Час</th></tr>${d.tries.map(x=>`<tr><td>${esc(x.how)}</td><td>${x.error?`<span class="bad">${esc(x.error)}</span>`:x.status}${x.cloudflare?" · <span class=bad>Cloudflare</span>":""}${x.title?` · <small>${esc(x.title)}</small>`:""}</td><td class="${x.found?"ok":"bad"}">${x.found??"—"}</td><td>${x.ms} мс</td></tr>`).join("")}</table></div>
   ${d.rows.length?`<div class="grid">${d.rows.map(r=>`<a class="c" href="${esc(r.url)}" target="_blank">${r.img?`<img src="${esc(r.img)}" loading="lazy">`:""}<div>${esc(r.name)}</div>${r.price?`<b>${r.price} ₴</b>`:""}${r.old?`<s>${r.old} ₴</s>`:""}</a>`).join("")}</div>`:'<div class="box bad">Товарів не знайдено жодним способом</div>'}`}
  catch(err){$("out").innerHTML=`<div class="box bad">⚠ ${esc(err.message)}</div>`}};
+
+// ── версія 2 ──
+const tab=n=>{for(const k of [1,2]){$("v"+k).hidden=k!==n;$("t"+k).setAttribute("aria-pressed",k===n)}};
+$("t1").onclick=()=>tab(1);$("t2").onclick=()=>tab(2);
+let cur={},turn=0,seen=new Set();
+const money=n=>n.toLocaleString("uk-UA",{maximumFractionDigits:2})+" ₴",http=u=>/^https?:\/\//.test(u||"")?u:"";
+const box=(t,bad)=>`<div class="box ${bad?"bad":""}">${t}</div>`;
+async function load(first){
+ const my=++turn;$("more").disabled=true;
+ if(first){seen=new Set();$("goods").innerHTML="";$("more").hidden=true;cur.next="";$("info").innerHTML=box(cur.site?"Розбираюся з сайтом, це може тривати до 40 секунд…":"Завантажую акції…")}
+ try{
+  const p=new URLSearchParams();for(const k of ["store","site","promo"])if(cur[k])p.set(k,cur[k]);if(cur.next)p.set("cursor",cur.next);
+  const r=await fetch("/api/v2/promo?"+p),d=await r.json().catch(()=>({error:"Сервер не встиг відповісти, спробуй ще раз"}));
+  if(my!==turn)return;if(d.error)throw new Error(d.error);
+  const rows=d.rows.filter(x=>{const k=x.url||x.name;return !seen.has(k)&&seen.add(k)});
+  $("goods").insertAdjacentHTML("beforeend",rows.map(x=>`<a class="c" ${http(x.url)?`href="${esc(x.url)}"`:""} target="_blank" rel="noopener noreferrer">${x.off?`<span class="off">−${x.off}%</span>`:""}${http(x.img)?`<img src="${esc(x.img)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:""}<div>${esc(x.name)}</div><b>${money(x.price)}</b>${x.old?`<s>${money(x.old)}</s>`:""}</a>`).join(""));
+  if(first){cur.name=d.name;cur.how=d.how;cur.steps=d.steps||[];
+   if(d.promos&&!cur.promo)$("promo").innerHTML='<option value="">Усі акції підряд ('+d.promos.length+")</option>"+d.promos.map(x=>`<option value="${esc(x.id)}">${esc(x.title)}${x.until?" · до "+esc(x.until.split("-").reverse().slice(0,2).join(".")):""}</option>`).join("");
+   $("promo").hidden=!d.promos}
+  cur.next=d.next||"";$("more").hidden=!cur.next;
+  $("info").innerHTML=box(`<b>${esc(cur.name)}</b> · показано ${seen.size}${d.total?" з "+d.total:""} · джерело: ${esc(cur.how)} · ${d.s} с${d.promo&&!cur.promo?`<br><span class="muted">Зараз: ${esc(d.promo)}</span>`:""}${cur.steps.length?`<br><span class="muted">${cur.steps.map(esc).join(" → ")}</span>`:""}`)+(seen.size?"":box("Акційних товарів тут немає",1));
+ }catch(e){if(my===turn){if(first)$("info").innerHTML=box(esc(e.message),1);else $("info").insertAdjacentHTML("beforeend",box(esc(e.message),1))}}
+ finally{if(my===turn)$("more").disabled=false}}
+const mark=s=>document.querySelectorAll("#pick button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.s===s));
+$("pick").onclick=e=>{const s=e.target.dataset.s;if(s){cur={store:s};mark(s);$("promo").hidden=true;load(1)}};
+$("sf").onsubmit=e=>{e.preventDefault();const v=$("site").value.trim();if(v){cur={site:v};mark("");$("promo").hidden=true;load(1)}};
+$("promo").onchange=()=>{cur.promo=$("promo").value;load(1)};$("more").onclick=()=>load(0);
 </script></body></html>

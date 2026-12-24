@@ -5,8 +5,10 @@ from urllib.parse import quote, urljoin
 import requests
 from bs4 import BeautifulSoup
 from flask import Flask, jsonify, request, send_file
+from v2 import bp as v2_bp
 
 app = Flask(__name__)
+app.register_blueprint(v2_bp)          # версія 2: /api/v2/promo
 ATB = "https://www.atbmarket.com"
 LOCATION = "1154"
 HEADERS = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
