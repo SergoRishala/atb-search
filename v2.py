@@ -374,7 +374,7 @@ CUR = re.compile(r"грн|₴|\buah\b", re.I)
 PRICE = re.compile(r"^(?:від\s+)?(?:(?:грн|₴|uah)\.?\s*)?(\d[\d\s]*(?:[.,]\d{1,2})?)\s*(?:грн|₴|uah)?\.?(?:\s*/\s*(?:шт|уп|кг|л)\.?)?$", re.I)
 OLD = re.compile(r"old|cross|prev|strike|through|regular|before|was", re.I)
 TITLE = re.compile(r"name|title", re.I)
-PROMO = re.compile(r"акці|акци|знижк|скидк|розпродаж|распродаж|суперцін|outlet|aktsi|akci|akts|znizhk|znyzhk|skidk|rozprodazh|promo|sale|discount|special|actions?\b", re.I)
+PROMO = re.compile(r"акці|акци|знижк|скидк|розпродаж|распродаж|суперцін|\boutlet\b|aktsi|\bakci|\bakts|znizhk|znyzhk|skidk|rozprodazh|r[ao]sprodazh|\bpromo|\bsales?\b|discount|\bactions?\b", re.I)
 NOT_PROMO = re.compile(r"polic|umov|правил|умови|blog|новин|news|career|вакан|login|account|cart|instagram|facebook|\.pdf|promokod", re.I)
 
 
@@ -524,6 +524,9 @@ def extract(url, text):
     soup = soup_of(text)
     options = [("дані в коді сторінки", json_goods(soup, url)), ("картки на сторінці", html_goods(soup, url))]
     how, rows = max(options, key=lambda o: (sum(1 for r in o[1] if r["old"]) * 3 + len(o[1])))
+    photos = {k: r["img"] for _, found in options for r in found if r["img"] for k in (r["url"], r["name"]) if k}
+    for r in rows:                          # фото, якого немає в картці, часто є в даних сторінки
+        r["img"] = r["img"] or photos.get(r["url"]) or photos.get(r["name"], "")
     return soup, rows, how
 
 
@@ -651,6 +654,10 @@ def custom(cursor, site):
     if not rows:
         raise SiteError(f"На {host} не вдалося знайти товари. Можливо, сайт показує їх лише через скрипти. "
                         "Спробуй вставити посилання прямо на сторінку акцій")
+    if sum(1 for r in rows if r["old"]) < 3:
+        if not PROMO.search(urlsplit(url).path):
+            raise SiteError(f"На {bare(host)} є товари, але акційних не видно. Встав посилання прямо на сторінку акцій цього магазину")
+        steps.append("Увага: старих цін на сторінці немає, тому знижку перевірити не можна")
     steps.append(f"Взяв товари зі сторінки {urlsplit(url).path or '/'} ({how})")
     nxt = next_link(soup, url)
     return {"rows": rows, "next": "url:" + nxt if nxt else "guess:" + url if len(rows) >= 12 else None,
